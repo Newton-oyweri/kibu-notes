@@ -36,10 +36,15 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.kibu.notes.data.SupabaseRepository
+import com.kibu.notes.data.models.AcademicUnit
+import com.kibu.notes.data.models.Programme
+import com.kibu.notes.data.models.ProgrammeUnit
 import com.kibu.notes.data.models.Resource
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.google.android.material.button.MaterialButton
@@ -68,7 +73,7 @@ import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
-import com.kibu.notes.data.models.AcademicUnit
+import com.kibu.notes.data.LocalCache
 import java.io.File
 import java.net.URL
 import java.util.Locale
@@ -842,6 +847,141 @@ class MainActivity : AppCompatActivity() {
         override fun getItemViewType(position: Int): Int = position
     }
 
+    private fun findProgramme(programmes: List<Programme>, courseName: String): Programme? {
+        return programmes.find {
+            it.title.equals(courseName, ignoreCase = true) ||
+            it.code.equals(courseName, ignoreCase = true)
+        } ?: programmes.find { it.title.contains(courseName, ignoreCase = true) }
+    }
+
+    private fun buildUnitData(
+        prog: Programme,
+        programmeUnits: List<ProgrammeUnit>,
+        allUnits: List<AcademicUnit>,
+        allResources: List<Resource>,
+        selectedYear: Int,
+        selectedSemester: Int
+    ): Map<Pair<Int, Int>, List<Pair<AcademicUnit, List<Resource>>>> {
+        val filteredPus = programmeUnits.filter { it.academicYear == selectedYear && it.semester == selectedSemester }
+        val allUnitsMap = allUnits.associateBy { it.id.trim().lowercase(Locale.getDefault()) }
+        val allResourcesMap = allResources.groupBy { it.unitId.trim().lowercase(Locale.getDefault()) }
+
+        val grouped = filteredPus.groupBy { Pair(it.academicYear, it.semester) }
+            .toSortedMap(compareBy({ it.first }, { it.second }))
+
+        return grouped.mapValues { (_, pus) ->
+            pus.mapNotNull { pu ->
+                val unitKey = pu.unitId.trim().lowercase(Locale.getDefault())
+                val unit = allUnitsMap[unitKey]
+                if (unit != null) {
+                    val resources = allResourcesMap[unitKey].orEmpty()
+                    Pair(unit, resources)
+                } else null
+            }
+        }
+    }
+
+    private fun renderMyUnits(
+        container: ViewGroup,
+        prog: Programme,
+        itemsGrouped: Map<Pair<Int, Int>, List<Pair<AcademicUnit, List<Resource>>>>
+    ) {
+        container.removeAllViews()
+
+        if (itemsGrouped.isEmpty()) {
+            val emptyView = TextView(this@MainActivity).apply {
+                text = getString(R.string.no_units_found, prog.title)
+                setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+                gravity = Gravity.CENTER
+                setPadding(48, 64, 48, 64)
+            }
+            container.addView(emptyView)
+            return
+        }
+
+        itemsGrouped.forEach { (yearSem, unitList) ->
+            val (year, sem) = yearSem
+
+            val headerText = TextView(this@MainActivity).apply {
+                text = getString(R.string.year_semester_header, year, sem)
+                setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleLarge)
+                setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorPrimary))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(16, 24, 16, 12)
+            }
+            container.addView(headerText)
+
+            unitList.forEach { (unit, resList) ->
+                val unitCard = MaterialCardView(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        setMargins(16, 8, 16, 16)
+                    }
+                    cardElevation = 0f
+                    strokeWidth = (1 * resources.displayMetrics.density).toInt()
+                    setStrokeColor(ColorStateList.valueOf(
+                        MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant)
+                    ))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        UnitDetailActivity.start(this@MainActivity, unit)
+                    }
+                }
+
+                val unitLayout = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(20, 20, 20, 20)
+                }
+
+                val titleRow = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+
+                val unitTitle = TextView(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    text = if (unit.code.isNotEmpty()) "${unit.code} - ${unit.title}" else unit.title
+                    setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleMedium)
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+                }
+                titleRow.addView(unitTitle)
+
+                val arrowView = TextView(this@MainActivity).apply {
+                    text = "›"
+                    textSize = 24f
+                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                    setPadding(12, 0, 0, 0)
+                }
+                titleRow.addView(arrowView)
+
+                unitLayout.addView(titleRow)
+
+                val countText = when (resList.size) {
+                    0 -> getString(R.string.no_notes_for_unit)
+                    1 -> getString(R.string.study_materials_one)
+                    else -> getString(R.string.study_materials_count, resList.size)
+                }
+
+                val countView = TextView(this@MainActivity).apply {
+                    text = countText
+                    setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
+                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                    setPadding(0, 6, 0, 0)
+                }
+                unitLayout.addView(countView)
+
+                unitCard.addView(unitLayout)
+                container.addView(unitCard)
+            }
+        }
+        container.requestLayout()
+        myUnitsView.requestLayout()
+    }
+
     private fun loadMyUnits(forceReload: Boolean = false) {
         val container = if (::myUnitsContainer.isInitialized) myUnitsContainer else (findViewById<ViewGroup>(R.id.myUnitsContainer) ?: return)
         val selectedCourseName = Settings.getSelectedCourse(this)
@@ -908,66 +1048,93 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        progress.visibility = View.VISIBLE
-        loadedCourseKey = currentKey
-        container.removeAllViews()
-
-        val loadingView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 64, 0, 64)
-            }
-            addView(ProgressBar(context).apply { isIndeterminate = true })
-            addView(TextView(context).apply {
-                text = getString(R.string.loading_units_and_notes)
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
-                setPadding(0, 24, 0, 0)
-            })
-        }
-        container.addView(loadingView)
-
         myUnitsJob?.cancel()
-        myUnitsJob = CoroutineScope(Dispatchers.Main).launch {
-            val result = runCatching {
+        myUnitsJob = lifecycleScope.launch {
+            var cachedResult: Pair<Programme, Map<Pair<Int, Int>, List<Pair<AcademicUnit, List<Resource>>>>>? = null
+
+            if (!forceReload) {
+                cachedResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val cachedProgrammes = LocalCache.loadProgrammes(this@MainActivity) ?: return@runCatching null
+                        val prog = findProgramme(cachedProgrammes, selectedCourseName) ?: return@runCatching null
+                        val cachedPus = LocalCache.loadProgrammeUnits(this@MainActivity, prog.id) ?: return@runCatching null
+                        val cachedUnits = LocalCache.loadUnits(this@MainActivity) ?: return@runCatching null
+                        val cachedResources = LocalCache.loadResources(this@MainActivity) ?: return@runCatching null
+
+                        val itemsGrouped = buildUnitData(prog, cachedPus, cachedUnits, cachedResources, selectedYear, selectedSemester)
+                        Pair(prog, itemsGrouped)
+                    }.getOrNull()
+                }
+            }
+
+            if (isDestroyed || isFinishing) return@launch
+
+            val hasCachedData = cachedResult != null
+            if (hasCachedData) {
+                loadedCourseKey = currentKey
+                renderMyUnits(container, cachedResult!!.first, cachedResult.second)
+            } else {
+                progress.visibility = View.VISIBLE
+                loadedCourseKey = currentKey
+                container.removeAllViews()
+
+                val loadingView = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        setMargins(0, 64, 0, 64)
+                    }
+                    addView(ProgressBar(context).apply { isIndeterminate = true })
+                    addView(TextView(context).apply {
+                        text = getString(R.string.loading_units_and_notes)
+                        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+                        setPadding(0, 24, 0, 0)
+                    })
+                }
+                container.addView(loadingView)
+            }
+
+            // Silent background sync / fresh fetch
+            val freshResult = runCatching {
                 withContext(Dispatchers.IO) {
                     val programmes = supabaseRepository.getProgrammes(this@MainActivity)
-                    val prog = programmes.find {
-                        it.title.equals(selectedCourseName, ignoreCase = true) ||
-                        it.code.equals(selectedCourseName, ignoreCase = true)
-                    } ?: programmes.find { it.title.contains(selectedCourseName, ignoreCase = true) }
+                    val prog = findProgramme(programmes, selectedCourseName) ?: return@withContext null
 
-                    if (prog == null) return@withContext null
+                    val pusDeferred = async { supabaseRepository.getProgrammeUnits(prog.id, this@MainActivity) }
+                    val unitsDeferred = async { supabaseRepository.getUnits(this@MainActivity) }
+                    val resDeferred = async { supabaseRepository.getAllResources(this@MainActivity) }
 
-                    val programmeUnits = supabaseRepository.getProgrammeUnits(prog.id, this@MainActivity)
-                        .filter { it.academicYear == selectedYear && it.semester == selectedSemester }
-                    val allUnitsMap = supabaseRepository.getUnits(this@MainActivity).associateBy { it.id.trim().lowercase(Locale.getDefault()) }
-                    val allResourcesMap = supabaseRepository.getAllResources(this@MainActivity).groupBy { it.unitId.trim().lowercase(Locale.getDefault()) }
+                    val programmeUnits = pusDeferred.await()
+                    val allUnits = unitsDeferred.await()
+                    val allResources = resDeferred.await()
 
-                    val grouped = programmeUnits.groupBy { Pair(it.academicYear, it.semester) }
-                        .toSortedMap(compareBy({ it.first }, { it.second }))
-
-                    val items = grouped.mapValues { (_, pus) ->
-                        pus.mapNotNull { pu ->
-                            val unitKey = pu.unitId.trim().lowercase(Locale.getDefault())
-                            val unit = allUnitsMap[unitKey]
-                            if (unit != null) {
-                                val resources = allResourcesMap[unitKey].orEmpty()
-                                Pair(unit, resources)
-                            } else null
-                        }
-                    }
-                    Pair(prog, items)
+                    val itemsGrouped = buildUnitData(prog, programmeUnits, allUnits, allResources, selectedYear, selectedSemester)
+                    Pair(prog, itemsGrouped)
                 }
             }.getOrNull()
 
-            progress.visibility = View.GONE
-            container.removeAllViews()
+            if (isDestroyed || isFinishing) return@launch
 
-            if (result == null) {
+            if (!hasCachedData) {
+                progress.visibility = View.GONE
+            }
+
+            if (freshResult != null) {
+                val (prog, freshItems) = freshResult
+                if (hasCachedData) {
+                    if (cachedResult?.first != prog || cachedResult?.second != freshItems) {
+                        val savedScrollY = myUnitsView.scrollY
+                        renderMyUnits(container, prog, freshItems)
+                        myUnitsView.post { myUnitsView.scrollTo(0, savedScrollY) }
+                    }
+                } else {
+                    renderMyUnits(container, prog, freshItems)
+                }
+            } else if (!hasCachedData) {
+                container.removeAllViews()
                 val errorLayout = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
@@ -987,103 +1154,8 @@ class MainActivity : AppCompatActivity() {
                     })
                 }
                 container.addView(errorLayout)
-                return@launch
             }
 
-            val (prog, itemsGrouped) = result
-
-            if (itemsGrouped.isEmpty()) {
-                val emptyView = TextView(this@MainActivity).apply {
-                    text = getString(R.string.no_units_found, prog.title)
-                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
-                    gravity = Gravity.CENTER
-                    setPadding(48, 64, 48, 64)
-                }
-                container.addView(emptyView)
-                return@launch
-            }
-
-            itemsGrouped.forEach { (yearSem, unitList) ->
-                val (year, sem) = yearSem
-
-                val headerText = TextView(this@MainActivity).apply {
-                    text = getString(R.string.year_semester_header, year, sem)
-                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
-                    setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary))
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(16, 24, 16, 12)
-                }
-                container.addView(headerText)
-
-                unitList.forEach { (unit, resList) ->
-                    val unitCard = MaterialCardView(this@MainActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply {
-                            setMargins(16, 8, 16, 16)
-                        }
-                        cardElevation = 0f
-                        strokeWidth = (1 * resources.displayMetrics.density).toInt()
-                        setStrokeColor(ColorStateList.valueOf(
-                            MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant)
-                        ))
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            UnitDetailActivity.start(this@MainActivity, unit)
-                        }
-                    }
-
-                    val unitLayout = LinearLayout(this@MainActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(20, 20, 20, 20)
-                    }
-
-                    val titleRow = LinearLayout(this@MainActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                    }
-
-                    val unitTitle = TextView(this@MainActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        text = if (unit.code.isNotEmpty()) "${unit.code} - ${unit.title}" else unit.title
-                        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-                    }
-                    titleRow.addView(unitTitle)
-
-                    val arrowView = TextView(this@MainActivity).apply {
-                        text = "›"
-                        textSize = 24f
-                        setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-                        setPadding(12, 0, 0, 0)
-                    }
-                    titleRow.addView(arrowView)
-
-                    unitLayout.addView(titleRow)
-
-                    val countText = when (resList.size) {
-                        0 -> getString(R.string.no_notes_for_unit)
-                        1 -> getString(R.string.study_materials_one)
-                        else -> getString(R.string.study_materials_count, resList.size)
-                    }
-
-                    val countView = TextView(this@MainActivity).apply {
-                        text = countText
-                        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
-                        setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-                        setPadding(0, 6, 0, 0)
-                    }
-                    unitLayout.addView(countView)
-
-                    unitCard.addView(unitLayout)
-                    container.addView(unitCard)
-                }
-            }
-            container.requestLayout()
-            myUnitsView.requestLayout()
             UpdateEngine.checkForUpdates(this@MainActivity, quiet = true)
         }
     }

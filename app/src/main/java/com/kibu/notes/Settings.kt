@@ -25,11 +25,11 @@ object Settings {
     private const val KEY_SELECTED_SEMESTER = "selected_semester"
 
     /**
-     * Whether app-wide dark mode is active. Defaults to true (Dark Mode).
+     * Whether app-wide dark mode is active. Defaults to false (Light Mode).
      */
     fun isAppDarkTheme(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_APP_THEME_NIGHT, true)
+            .getBoolean(KEY_APP_THEME_NIGHT, false)
 
     fun setAppDarkTheme(context: Context, dark: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

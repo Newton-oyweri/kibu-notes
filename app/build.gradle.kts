@@ -24,8 +24,8 @@ android {
         applicationId = "com.kibu.notes"
         minSdk = 24
         targetSdk = 36
-        versionCode = 33
-        versionName = "13.0"
+        versionCode = 34
+        versionName = "14.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A device test that hangs blocks the whole nightly run behind it, and
@@ -221,6 +221,7 @@ androidComponents.onVariants { variant ->
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")

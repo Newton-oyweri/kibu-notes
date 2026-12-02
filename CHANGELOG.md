@@ -1,5 +1,9 @@
 # Changelog
 
+## 14.0 (2026-11-23)
+
+- Cache-first instant My Units loading with silent background sync and scroll state preservation.
+
 ## 13.0 (2026-11-23)
 
 - Replaced custom wave navigation with a clean, standard flat bottom navigation bar.

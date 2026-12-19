@@ -24,8 +24,8 @@ android {
         applicationId = "com.kibu.notes"
         minSdk = 24
         targetSdk = 36
-        versionCode = 34
-        versionName = "14.0"
+        versionCode = 35
+        versionName = "15.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A device test that hangs blocks the whole nightly run behind it, and

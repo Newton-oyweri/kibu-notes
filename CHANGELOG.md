@@ -1,5 +1,9 @@
 # Changelog
 
+## 15.0 (2026-11-23)
+
+- Dedicated KibuTrends page with popular study materials, trending units, and custom header styling.
+
 ## 14.0 (2026-11-23)
 
 - Cache-first instant My Units loading with silent background sync and scroll state preservation.

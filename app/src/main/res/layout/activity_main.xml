@@ -71,6 +71,7 @@
                     android:orientation="horizontal">
 
                     <ImageView
+                        android:id="@+id/lockupIcon"
                         android:layout_width="28dp"
                         android:layout_height="28dp"
                         android:importantForAccessibility="no"
@@ -89,6 +90,7 @@
                 </LinearLayout>
 
                 <TextView
+                    android:id="@+id/wordmarkSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
@@ -192,6 +194,23 @@
             android:clipToPadding="false"
             android:paddingBottom="64dp"
             android:visibility="gone" />
+
+        <ScrollView
+            android:id="@+id/trendsView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingBottom="64dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/trendsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp" />
+        </ScrollView>
 
     </LinearLayout>
 

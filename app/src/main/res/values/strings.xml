@@ -248,7 +248,11 @@
     <string name="allow_install_permission_message">To install updates, please allow Kibu Notes to install unknown apps in your phone\'s settings.</string>
     <string name="open_settings">Open Settings</string>
 
-    <!-- Bottom Navigation -->
+    <!-- Bottom Navigation & Dedicated Pages -->
     <string name="nav_study">Study</string>
     <string name="nav_trends">Trends</string>
+    <string name="kibu_trends">KibuTrends</string>
+    <string name="trending_notes_subtitle">Popular &amp; Trending Notes</string>
+    <string name="header_trending_materials">🔥 Popular Study Materials</string>
+    <string name="header_trending_units">📚 Trending Course Units</string>
 </resources>

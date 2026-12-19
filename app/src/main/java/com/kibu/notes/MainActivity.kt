@@ -17,8 +17,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.text.format.DateUtils
+import android.text.TextUtils
 import android.text.format.Formatter
 import android.view.Gravity
+import androidx.core.content.FileProvider
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewAnimationUtils
@@ -116,6 +118,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var themeToggleBtn: ImageButton
     private lateinit var checkUpdateBtn: ImageButton
 
+    private lateinit var wordmark: TextView
+    private lateinit var wordmarkSubtitle: TextView
+    private lateinit var lockupIcon: ImageView
+    private lateinit var trendsView: View
+    private lateinit var trendsContainer: ViewGroup
+    private var isTrendsSelected = false
+
     @VisibleForTesting
     internal var supabaseRepository: SupabaseRepository = SupabaseRepository()
     private var myUnitsJob: Job? = null
@@ -206,14 +215,21 @@ class MainActivity : AppCompatActivity() {
             recentsList.setPadding(0, 0, 0, bottomContentPadding)
             foldersList.setPadding(0, 0, 0, bottomContentPadding)
             list.setPadding(0, 0, 0, bottomContentPadding)
+            findViewById<View>(R.id.trendsContainer)?.setPadding(0, 0, 0, bottomContentPadding)
+            findViewById<View>(R.id.trendsView)?.setPadding(0, 0, 0, bottomContentPadding)
             WindowInsetsCompat.CONSUMED
         }
 
         toolbar = findViewById(R.id.toolbar)
         lockup = findViewById(R.id.lockup)
+        wordmark = findViewById(R.id.wordmark)
+        wordmarkSubtitle = findViewById(R.id.wordmarkSubtitle)
+        lockupIcon = findViewById(R.id.lockupIcon)
         topBarStartContainer = findViewById(R.id.topBarStartContainer)
         themeToggleBtn = findViewById(R.id.themeToggleBtn)
         checkUpdateBtn = findViewById(R.id.checkUpdateBtn)
+        trendsView = findViewById(R.id.trendsView)
+        trendsContainer = findViewById(R.id.trendsContainer)
         updateThemeToggleIcon()
         themeToggleBtn.setOnClickListener {
             val isDark = Settings.isAppDarkTheme(this)
@@ -341,22 +357,28 @@ class MainActivity : AppCompatActivity() {
 
         bottomNav = findViewById(R.id.bottomNav)
         bottomNav.onStudySelected = {
-            viewPager.currentItem = 0
+            if (isTrendsSelected) {
+                isTrendsSelected = false
+                bottomNav.setSelectedTab(BottomNavigationView.TAB_STUDY)
+                render()
+            }
         }
         bottomNav.onFilesSelected = {
             openDocument.launch(arrayOf("*/*"))
         }
         bottomNav.onTrendsSelected = {
-            viewPager.currentItem = 1
+            if (!isTrendsSelected) {
+                isTrendsSelected = true
+                bottomNav.setSelectedTab(BottomNavigationView.TAB_TRENDS)
+                render()
+            }
         }
 
         viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 super.onPageSelected(position)
-                if (position == 0) {
+                if (!isTrendsSelected) {
                     bottomNav.setSelectedTab(BottomNavigationView.TAB_STUDY)
-                } else {
-                    bottomNav.setSelectedTab(BottomNavigationView.TAB_TRENDS)
                 }
             }
         })
@@ -598,28 +620,54 @@ class MainActivity : AppCompatActivity() {
 
         toolbar.title = here?.label.orEmpty()
         lockup.visibility = if (here == null) View.VISIBLE else View.GONE
-        topBarStartContainer.visibility = if (here == null) View.VISIBLE else View.GONE
+        topBarStartContainer.visibility = if (here == null && !isTrendsSelected) View.VISIBLE else View.GONE
         toolbar.navigationIcon =
             if (here == null) null
             else AppCompatResources.getDrawable(this, R.drawable.ic_back)
         toolbar.navigationContentDescription = getString(R.string.back)
 
-        val selectedCourse = Settings.getSelectedCourse(this)
-        val selectedYear = Settings.getSelectedYear(this)
-        val selectedSemester = Settings.getSelectedSemester(this)
-        val hasCourse = selectedCourse != null
+        if (here != null) {
+            selectedProgramCard.visibility = View.GONE
+            tabLayout.visibility = View.GONE
+            viewPager.visibility = View.GONE
+            trendsView.visibility = View.GONE
+            list.visibility = View.VISIBLE
+            bottomNav.visibility = View.VISIBLE
+        } else if (isTrendsSelected) {
+            wordmark.text = getString(R.string.kibu_trends)
+            wordmarkSubtitle.text = getString(R.string.trending_notes_subtitle)
+            lockupIcon.setImageResource(R.drawable.ic_trends)
 
-        if (here == null && !hasCourse) {
+            topBarStartContainer.visibility = View.GONE
             selectedProgramCard.visibility = View.GONE
             tabLayout.visibility = View.GONE
             viewPager.visibility = View.GONE
             list.visibility = View.GONE
-            bottomNav.visibility = View.GONE
-            showCourseSelectorIfNeeded()
+            trendsView.visibility = View.VISIBLE
+            bottomNav.visibility = View.VISIBLE
+            loadTrendsPage()
             return
-        }
+        } else {
+            wordmark.text = getString(R.string.app_name)
+            wordmarkSubtitle.text = getString(R.string.shared_student_notes)
+            lockupIcon.setImageResource(R.mipmap.ic_launcher_round)
+            trendsView.visibility = View.GONE
 
-        if (here == null) {
+            val selectedCourse = Settings.getSelectedCourse(this)
+            val selectedYear = Settings.getSelectedYear(this)
+            val selectedSemester = Settings.getSelectedSemester(this)
+            val hasCourse = selectedCourse != null
+
+            if (!hasCourse) {
+                selectedProgramCard.visibility = View.GONE
+                tabLayout.visibility = View.GONE
+                viewPager.visibility = View.GONE
+                list.visibility = View.GONE
+                bottomNav.visibility = View.GONE
+                showCourseSelectorIfNeeded()
+                return
+            }
+
             selectedProgramCard.visibility = View.VISIBLE
             selectedProgramText.text = selectedCourse
             if (selectedYear != null && selectedSemester != null) {
@@ -632,12 +680,6 @@ class MainActivity : AppCompatActivity() {
             list.visibility = View.GONE
             bottomNav.visibility = View.VISIBLE
             loadMyUnits()
-        } else {
-            selectedProgramCard.visibility = View.GONE
-            tabLayout.visibility = View.GONE
-            viewPager.visibility = View.GONE
-            list.visibility = View.VISIBLE
-            bottomNav.visibility = View.VISIBLE
         }
 
         val token = ++renderToken
@@ -1157,6 +1199,212 @@ class MainActivity : AppCompatActivity() {
             }
 
             UpdateEngine.checkForUpdates(this@MainActivity, quiet = true)
+        }
+    }
+
+    private fun loadTrendsPage() {
+        val container = findViewById<ViewGroup>(R.id.trendsContainer) ?: return
+        container.removeAllViews()
+
+        lifecycleScope.launch {
+            val (allResources, allUnits) = withContext(Dispatchers.IO) {
+                val res = LocalCache.loadResources(this@MainActivity) ?: supabaseRepository.getAllResources(this@MainActivity)
+                val units = LocalCache.loadUnits(this@MainActivity) ?: supabaseRepository.getUnits(this@MainActivity)
+                Pair(res, units)
+            }
+
+            if (isDestroyed || isFinishing) return@launch
+            container.removeAllViews()
+
+            val unitsMap = allUnits.associateBy { it.id.trim().lowercase(Locale.getDefault()) }
+
+            val materialsHeader = TextView(this@MainActivity).apply {
+                text = getString(R.string.header_trending_materials)
+                setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleLarge)
+                setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorPrimary))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(8, 16, 8, 12)
+            }
+            container.addView(materialsHeader)
+
+            val topResources = allResources.sortedByDescending { it.downloadsCount }.take(10)
+
+            if (topResources.isEmpty()) {
+                val emptyText = TextView(this@MainActivity).apply {
+                    text = "No trending materials available yet."
+                    setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                    setPadding(16, 16, 16, 16)
+                }
+                container.addView(emptyText)
+            } else {
+                topResources.forEach { res ->
+                    val unit = unitsMap[res.unitId.trim().lowercase(Locale.getDefault())]
+
+                    val card = MaterialCardView(this@MainActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            setMargins(8, 6, 8, 10)
+                        }
+                        cardElevation = 0f
+                        strokeWidth = (1 * resources.displayMetrics.density).toInt()
+                        setStrokeColor(ColorStateList.valueOf(
+                            MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant)
+                        ))
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            openTrendingResource(res)
+                        }
+                    }
+
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(16, 16, 16, 16)
+                    }
+
+                    val iconView = ImageView(this@MainActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams((36 * resources.displayMetrics.density).toInt(), (36 * resources.displayMetrics.density).toInt())
+                        setImageResource(R.drawable.ic_study)
+                        setColorFilter(MaterialColors.getColor(this, MaterialR.attr.colorPrimary))
+                    }
+                    row.addView(iconView)
+
+                    val infoLayout = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginStart = (12 * resources.displayMetrics.density).toInt()
+                        }
+                    }
+
+                    val titleView = TextView(this@MainActivity).apply {
+                        text = res.title.ifEmpty { res.fileName }
+                        setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleMedium)
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    infoLayout.addView(titleView)
+
+                    val subText = buildString {
+                        if (unit != null) append("${unit.code} • ")
+                        append(res.category.uppercase(Locale.getDefault()))
+                        if (res.downloadsCount > 0) append(" • 🔥 ${res.downloadsCount} downloads")
+                    }
+
+                    val subView = TextView(this@MainActivity).apply {
+                        text = subText
+                        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
+                        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                        setPadding(0, 4, 0, 0)
+                    }
+                    infoLayout.addView(subView)
+
+                    row.addView(infoLayout)
+
+                    val arrow = TextView(this@MainActivity).apply {
+                        text = "›"
+                        textSize = 22f
+                        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                        setPadding(8, 0, 0, 0)
+                    }
+                    row.addView(arrow)
+
+                    card.addView(row)
+                    container.addView(card)
+                }
+            }
+
+            if (allUnits.isNotEmpty()) {
+                val unitsHeader = TextView(this@MainActivity).apply {
+                    text = getString(R.string.header_trending_units)
+                    setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleLarge)
+                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorPrimary))
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(8, 24, 8, 12)
+                }
+                container.addView(unitsHeader)
+
+                allUnits.take(6).forEach { unit ->
+                    val card = MaterialCardView(this@MainActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            setMargins(8, 6, 8, 10)
+                        }
+                        cardElevation = 0f
+                        strokeWidth = (1 * resources.displayMetrics.density).toInt()
+                        setStrokeColor(ColorStateList.valueOf(
+                            MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant)
+                        ))
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            UnitDetailActivity.start(this@MainActivity, unit)
+                        }
+                    }
+
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(16, 14, 16, 14)
+                    }
+
+                    val textLayout = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+
+                    val unitTitle = TextView(this@MainActivity).apply {
+                        text = if (unit.code.isNotEmpty()) "${unit.code} - ${unit.title}" else unit.title
+                        setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleMedium)
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+                    }
+                    textLayout.addView(unitTitle)
+
+                    row.addView(textLayout)
+
+                    val arrow = TextView(this@MainActivity).apply {
+                        text = "›"
+                        textSize = 22f
+                        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                        setPadding(8, 0, 0, 0)
+                    }
+                    row.addView(arrow)
+
+                    card.addView(row)
+                    container.addView(card)
+                }
+            }
+        }
+    }
+
+    private fun openTrendingResource(resource: Resource) {
+        lifecycleScope.launch {
+            progress.visibility = View.VISIBLE
+            runCatching {
+                val file = supabaseRepository.downloadResource(this@MainActivity, resource)
+                progress.visibility = View.GONE
+                val intent = Intent(this@MainActivity, ViewerActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    data = FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "${packageName}.fileprovider",
+                        file
+                    )
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(intent)
+            }.onFailure {
+                progress.visibility = View.GONE
+                Toast.makeText(this@MainActivity, getString(R.string.search_toast_unable_to_open), Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
